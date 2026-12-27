@@ -27,6 +27,8 @@ class Minifyku
 
     /**
      * Versioning
+     *
+     * @var array<string, array<string, false|string>>
      */
     protected array $versioning = [];
 
@@ -148,9 +150,9 @@ class Minifyku
     /**
      * Prepare output to return a desired format
      *
-     * @param array  $filenames Filenames to return
-     * @param string $dir       Directory
-     * @param string $tag       HTML tag
+     * @param array<int, string> $filenames Filenames to return
+     * @param string             $dir       Directory
+     * @param string             $tag       HTML tag
      */
     protected function prepareOutput(array $filenames, string $dir = '', string $tag = ''): string
     {
@@ -169,7 +171,9 @@ class Minifyku
      *
      * @param string $dir Directory
      *
-     * @throw MinifykuException
+     * @return array<string, array<string, false|string>>
+     *
+     * @throws MinifykuException
      */
     public function getVersion(string $dir): array
     {
@@ -189,9 +193,11 @@ class Minifyku
     /**
      * Set Version
      *
-     * @param string $mode  Mode
-     * @param array  $files Files
-     * @param string $dir   Directory
+     * @param 'all'|'css'|'js'                                                                            $mode  Deployment mode
+     * @param ($mode is 'all' ? array<string, array<string, false|string>> : array<string, false|string>) $files File hashes, grouped by extension in all mode
+     * @param string                                                                                      $dir   Directory
+     *
+     * @return array<string, array<string, false|string>>
      */
     protected function setVersion(string $mode, array $files, string $dir): array
     {
@@ -219,11 +225,13 @@ class Minifyku
     /**
      * Deploy files
      *
-     * @param string      $fileType  File type [css, js]
-     * @param array       $assets    CSS assets
-     * @param string      $dir       Directory
-     * @param string|null $minDir    Minified directory
-     * @param int         $levelGzip Level Compression (0-9)
+     * @param string                      $fileType  File type [css, js]
+     * @param array<string, list<string>> $assets    CSS assets
+     * @param string                      $dir       Directory
+     * @param string|null                 $minDir    Minified directory
+     * @param int                         $levelGzip Level Compression (0-9)
+     *
+     * @return array<string, false|string>
      */
     protected function deployFiles(string $fileType, array $assets, string $dir, ?string $minDir = null, int $levelGzip = 0): array
     {

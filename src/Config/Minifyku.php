@@ -109,6 +109,8 @@ class Minifyku extends BaseConfig
      *      'all.min.js' => [
      *          'jquery-3.2.1.min.js', 'bootstrap-3.3.7.min.js', 'custom.js',
      *      ],
+     *
+     * @var array<string, list<string>>
      */
     public array $js = [];
 
@@ -123,6 +125,8 @@ class Minifyku extends BaseConfig
      *      'all.min.css' => [
      *          'bootstrap-5.2.3.min.css', 'font-awesome-6.4.0.min.css', 'custom.js',
      *      ],
+     *
+     * @var array<string, list<string>>
      */
     public array $css = [];
 

@@ -54,7 +54,7 @@ class PublishConfig extends BaseCommand
     /**
      * Determines the current source path from which all other files are located.
      */
-    protected function determineSourcePath()
+    protected function determineSourcePath(): void
     {
         $this->sourcePath = realpath(__DIR__ . '/..');
 
@@ -68,7 +68,7 @@ class PublishConfig extends BaseCommand
     /**
      * Publish config file.
      */
-    protected function publishConfig()
+    protected function publishConfig(): void
     {
         $path = "{$this->sourcePath}/Config/Minifyku.php";
 
@@ -83,7 +83,7 @@ class PublishConfig extends BaseCommand
     /**
      * Write a file, catching any exceptions and showing a nicely formatted error.
      */
-    protected function writeFile(string $path, string $content)
+    protected function writeFile(string $path, string $content): void
     {
         $config  = new Autoload();
         $appPath = $config->psr4[APP_NAMESPACE];
