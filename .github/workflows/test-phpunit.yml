@@ -26,12 +26,24 @@ permissions:
 
 jobs:
   main:
-    name: PHP ${{ matrix.php-versions }} Unit Tests
+    name: PHP ${{ matrix.php-versions }} Unit Tests (${{ matrix.dependencies }})
     runs-on: ubuntu-latest
     if: (! contains(github.event.head_commit.message, '[ci skip]'))
     strategy:
       matrix:
-        php-versions: ['8.3', '8.4', '8.5']
+        include:
+          - php-versions: '8.3'
+            dependencies: minimum
+            phpunit: '12.5.8'
+            phpcov: '11.0.0'
+          - php-versions: '8.4'
+            dependencies: latest
+            phpunit: '^13.1'
+            phpcov: '^13'
+          - php-versions: '8.5'
+            dependencies: latest
+            phpunit: '^13.1'
+            phpcov: '^13'
 
     steps:
       - name: Checkout
@@ -41,8 +53,8 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          tools: composer, phpunit
-          extensions: intl, json, mbstring, gd, xdebug, xml
+          tools: composer
+          extensions: intl, json, mbstring, gd, sqlite3, xml
           coverage: xdebug
         env:
           COMPOSER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -54,24 +66,28 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.COMPOSER_CACHE_FILES_DIR }}
-          key: ${{ runner.os }}-${{ matrix.php-version }}-${{ hashFiles('**/composer.lock') }}
+          key: ${{ runner.os }}-phpunit-${{ matrix.php-versions }}-${{ matrix.dependencies }}-${{ hashFiles('composer.json') }}
           restore-keys: |
-            ${{ runner.os }}-${{ matrix.php-version }}-
-            ${{ runner.os }}-
+            ${{ runner.os }}-phpunit-${{ matrix.php-versions }}-${{ matrix.dependencies }}-
 
       - name: Install Dependencies
         run: |
-          if [ -f composer.lock ]; then
-            composer install --no-progress --no-interaction --prefer-dist --optimize-autoloader
-          else
-            composer update --no-progress --no-interaction --prefer-dist --optimize-autoloader
-          fi
+          composer update --no-progress --no-interaction --prefer-dist \
+            --with "phpunit/phpunit:${{ matrix.phpunit }}" \
+            --with "phpunit/phpcov:${{ matrix.phpcov }}"
+          vendor/bin/phpunit --version
+          vendor/bin/phpcov --version
 
       - name: Test with PHPUnit
-        run: vendor/bin/phpunit --coverage-text --coverage-clover build/logs/clover.xml --coverage-php build/cov/coverage.cov --testsuite main
+        run: composer test
         env:
           TERM: xterm-256color
           TACHYCARDIA_MONITOR_GA: enabled
+
+      - name: Verify coverage merge
+        run: |
+          vendor/bin/phpcov merge --clover build/logs/clover-merged.xml build/cov
+          test -s build/logs/clover-merged.xml
 
       - if: matrix.php-versions == '8.1'
         name: Merge Coveralls
