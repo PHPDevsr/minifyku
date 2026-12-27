@@ -24,7 +24,9 @@ use PHPDevsr\Minifyku\Commands\MinifyJs;
 use PHPDevsr\Minifyku\Commands\PublishConfig;
 use PHPDevsr\Minifyku\Minifyku;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Runner\CodeCoverage;
 use ReflectionMethod;
+use SebastianBergmann\CodeCoverage\Data\RawCodeCoverageData;
 use Symfony\Component\Process\Process;
 
 /**
@@ -168,6 +170,60 @@ final class MinifykuCommandTest extends CIUnitTestCase
         $this->assertStringContainsString('Config file was successfully generated.', $this->getStreamFilterBuffer());
     }
 
+    public function testPublishConfigReportsAnInvalidSourceDirectory(): void
+    {
+        $process = $this->runCommandInProcess(
+            '(new \PHPDevsr\Minifyku\Commands\PublishConfig())->run([]);',
+            [],
+            functions: <<<'PHP'
+                function realpath(string $path): false
+                {
+                    return false;
+                }
+                PHP,
+        );
+
+        $this->assertSame('[-] Unable to determine the correct source directory.', trim($process->getErrorOutput()));
+        $this->assertSame('', $process->getOutput());
+    }
+
+    public function testPublishConfigReportsAnExceptionWhenWritingTheFile(): void
+    {
+        $path = 'minifyku-test-' . bin2hex(random_bytes(8)) . '.php';
+        $file = APPPATH . $path;
+
+        try {
+            $process = $this->runCommandInProcess(
+                <<<'PHP'
+                    $command = new class () extends \PHPDevsr\Minifyku\Commands\PublishConfig {
+                        protected function showError(\Throwable $exception): void
+                        {
+                            fwrite(STDERR, $exception->getMessage());
+                        }
+                    };
+                    $writer = new ReflectionMethod(\PHPDevsr\Minifyku\Commands\PublishConfig::class, 'writeFile');
+                    $writer->invoke($command, $argv[1], '<?php');
+                    echo 'Command returned after the write failure.';
+                    PHP,
+                [$path],
+                functions: <<<'PHP'
+                    function write_file(string $path, string $content): bool
+                    {
+                        throw new \RuntimeException('Unable to write the config file.');
+                    }
+                    PHP,
+            );
+
+            $this->assertSame('Unable to write the config file.', trim($process->getErrorOutput()));
+            $this->assertSame('', $process->getOutput());
+            $this->assertFileDoesNotExist($file);
+        } finally {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
+
     #[DataProvider('providePublishConfigCreatesTheFileAndHonorsOverwriteConfirmation')]
     public function testPublishConfigCreatesTheFileAndHonorsOverwriteConfirmation(bool $confirm): void
     {
@@ -249,17 +305,65 @@ final class MinifykuCommandTest extends CIUnitTestCase
     /**
      * @param list<string> $arguments
      */
-    private function runCommandInProcess(string $script, array $arguments, ?string $input = null): Process
-    {
-        $bootstrap = "require 'vendor/codeigniter4/framework/system/Test/bootstrap.php';\n";
-        $process   = new Process(
-            [PHP_BINARY, '-r', $bootstrap . $script, '--', ...$arguments],
-            dirname(__DIR__, 2),
-            ['NO_COLOR' => '1'],
-        );
-        $process->setInput($input);
-        $process->mustRun();
+    private function runCommandInProcess(
+        string $script,
+        array $arguments,
+        ?string $input = null,
+        string $functions = '',
+    ): Process {
+        $bootstrap = <<<'PHP'
+            require 'vendor/codeigniter4/framework/system/Test/bootstrap.php';
 
-        return $process;
+            $coveragePath = getenv('MINIFYKU_TEST_COVERAGE');
+            if ($coveragePath !== false) {
+                xdebug_set_filter(XDEBUG_FILTER_CODE_COVERAGE, XDEBUG_PATH_INCLUDE, [realpath(__DIR__ . '/src/Commands') . DIRECTORY_SEPARATOR]);
+                xdebug_start_code_coverage();
+                register_shutdown_function(static function () use ($coveragePath): void {
+                    file_put_contents($coveragePath, json_encode(xdebug_get_code_coverage(), JSON_THROW_ON_ERROR));
+                });
+            }
+            PHP;
+        $code = 'namespace PHPDevsr\Minifyku\Commands {' . $functions . '}'
+            . "namespace {\n" . $bootstrap . "\n" . $script . '}';
+
+        // The CLI can call exit before PHPUnit can collect coverage in the child process.
+        $coveragePath = function_exists('xdebug_code_coverage_started') && xdebug_code_coverage_started()
+            ? tempnam(sys_get_temp_dir(), 'minifyku-cov-')
+            : false;
+
+        try {
+            $process = new Process(
+                [PHP_BINARY, '-r', $code, '--', ...$arguments],
+                dirname(__DIR__, 2),
+                ['NO_COLOR' => '1', 'MINIFYKU_TEST_COVERAGE' => $coveragePath],
+            );
+            $process->setInput($input);
+            $process->mustRun();
+
+            if ($coveragePath !== false) {
+                $this->appendChildCoverage($coveragePath);
+            }
+
+            return $process;
+        } finally {
+            if ($coveragePath !== false) {
+                unlink($coveragePath);
+            }
+        }
+    }
+
+    private function appendChildCoverage(string $path): void
+    {
+        $json = file_get_contents($path);
+        $this->assertIsString($json);
+
+        /** @var array<non-empty-string, array<int, int>> $lines */
+        $lines    = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $coverage = array_map(
+            static fn (array $fileLines): array => ['lines' => $fileLines, 'functions' => []],
+            $lines,
+        );
+
+        CodeCoverage::instance()->codeCoverage()->append(RawCodeCoverageData::fromXdebugWithPathCoverage($coverage));
     }
 }
