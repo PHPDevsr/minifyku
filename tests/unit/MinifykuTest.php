@@ -201,6 +201,20 @@ final class MinifykuTest extends CIUnitTestCase
         }
     }
 
+    public function testHelperPropagatesTheExceptionForAnUnsupportedFileExtension(): void
+    {
+        Services::injectMock('minifyku', new Minifyku($this->config));
+
+        try {
+            $this->expectException(MinifykuException::class);
+            $this->expectExceptionMessage('Wrong file extension: ".svg".');
+
+            minifyku('logo.svg');
+        } finally {
+            Services::resetSingle('minifyku');
+        }
+    }
+
     public function testDeployCss(): void
     {
         $this->minifyku = new Minifyku($this->config);
