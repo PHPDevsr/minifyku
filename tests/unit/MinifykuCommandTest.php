@@ -173,17 +173,27 @@ final class MinifykuCommandTest extends CIUnitTestCase
                 $process = $this->runCommandInProcess(
                     <<<'PHP'
                         helper('filesystem');
-                        $writer = new ReflectionMethod(\PHPDevsr\Minifyku\Commands\PublishConfig::class, 'writeFile');
-                        $writer->invoke(new \PHPDevsr\Minifyku\Commands\PublishConfig(), $argv[1], 'Replacement');
+                        $command = new class ($argv[1]) extends \PHPDevsr\Minifyku\Commands\PublishConfig {
+                            public function __construct(private readonly string $directory)
+                            {
+                            }
+
+                            protected function writeFile(string $path, string $content): void
+                            {
+                                parent::writeFile($this->directory . '/' . basename($path), $content);
+                            }
+                        };
+                        $command->run([]);
                         echo 'Command returned after cancellation.';
                         PHP,
-                    [$path],
+                    [$directory],
                     'n' . PHP_EOL,
                 );
 
                 $this->assertStringContainsString('do you want to replace it?', $process->getOutput());
+                $this->assertStringNotContainsString('Config file was successfully generated.', $process->getOutput());
                 $this->assertStringNotContainsString('Command returned after cancellation.', $process->getOutput());
-                $this->assertStringContainsString('Cancelled', $process->getErrorOutput());
+                $this->assertSame('[-] Cancelled', trim($process->getErrorOutput()));
                 $this->assertSame($original, file_get_contents($file));
             }
         } finally {
@@ -215,7 +225,11 @@ final class MinifykuCommandTest extends CIUnitTestCase
     private function runCommandInProcess(string $script, array $arguments, ?string $input = null): Process
     {
         $bootstrap = "require 'vendor/codeigniter4/framework/system/Test/bootstrap.php';\n";
-        $process   = new Process([PHP_BINARY, '-r', $bootstrap . $script, '--', ...$arguments], dirname(__DIR__, 2));
+        $process   = new Process(
+            [PHP_BINARY, '-r', $bootstrap . $script, '--', ...$arguments],
+            dirname(__DIR__, 2),
+            ['NO_COLOR' => '1'],
+        );
         $process->setInput($input);
         $process->mustRun();
 
