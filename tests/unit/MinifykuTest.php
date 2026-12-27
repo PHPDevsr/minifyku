@@ -14,9 +14,11 @@ declare(strict_types=1);
 namespace Tests\unit;
 
 use CodeIgniter\Test\CIUnitTestCase;
+use Config\Services;
 use PHPDevsr\Minifyku\Config\Minifyku as MinifykuConfig;
 use PHPDevsr\Minifyku\Exceptions\MinifykuException;
 use PHPDevsr\Minifyku\Minifyku;
+use ReflectionMethod;
 
 /**
  * @internal
@@ -115,6 +117,17 @@ final class MinifykuTest extends CIUnitTestCase
         $this->minifyku->load('all.min.php');
     }
 
+    public function testDeployFilesRejectsUnsupportedType(): void
+    {
+        $minifyku    = new Minifyku($this->config);
+        $deployFiles = new ReflectionMethod(Minifyku::class, 'deployFiles');
+
+        $this->expectException(MinifykuException::class);
+        $this->expectExceptionMessage('Wrong file extension: ".txt".');
+
+        $deployFiles->invoke($minifyku, 'txt', [], $this->config->dirJS);
+    }
+
     public function testLoadExceptionForMissingVersioningFile(): void
     {
         $this->expectException(MinifykuException::class);
@@ -137,6 +150,69 @@ final class MinifykuTest extends CIUnitTestCase
         $this->assertTrue($result);
 
         $this->assertFileExists($this->config->dirJS . DIRECTORY_SEPARATOR . array_key_first($this->config->js));
+    }
+
+    public function testGetVersionReadsPersistedHashesInNewInstance(): void
+    {
+        $this->minifyku = new Minifyku($this->config);
+
+        $this->assertTrue($this->minifyku->deploy('js'));
+
+        $reader = new Minifyku($this->config);
+
+        $this->assertSame(
+            ['js' => ['all.min.js' => $this->ver['js']]],
+            $reader->getVersion($this->config->dirVersion . '/'),
+        );
+        $this->assertSame('', $reader->load('unknown.js'));
+    }
+
+    public function testDeployReturnsFalseAndRecordsMinifykuException(): void
+    {
+        $exception = MinifykuException::forWrongFileExtension('txt');
+        $minifyku  = $this->getMockBuilder(Minifyku::class)
+            ->setConstructorArgs([$this->config])
+            ->onlyMethods(['deployFiles'])
+            ->getMock();
+        $minifyku->expects($this->once())
+            ->method('deployFiles')
+            ->with('js', $this->config->js, $this->config->dirJS, $this->config->dirMinJs, 0)
+            ->willThrowException($exception);
+
+        $this->assertFalse($minifyku->deploy('js'));
+        $this->assertSame($exception->getMessage(), $minifyku->getError());
+    }
+
+    public function testHelperReturnsTheTagFromTheSharedMinifykuService(): void
+    {
+        $tag      = '<script src="https://example.com/all.min.js?v=abc123"></script>' . PHP_EOL;
+        $minifyku = $this->createMock(Minifyku::class);
+        $minifyku->expects($this->once())
+            ->method('load')
+            ->with('all.min.js')
+            ->willReturn($tag);
+
+        Services::injectMock('minifyku', $minifyku);
+
+        try {
+            $this->assertSame($tag, minifyku('all.min.js'));
+        } finally {
+            Services::resetSingle('minifyku');
+        }
+    }
+
+    public function testHelperPropagatesTheExceptionForAnUnsupportedFileExtension(): void
+    {
+        Services::injectMock('minifyku', new Minifyku($this->config));
+
+        try {
+            $this->expectException(MinifykuException::class);
+            $this->expectExceptionMessage('Wrong file extension: ".svg".');
+
+            minifyku('logo.svg');
+        } finally {
+            Services::resetSingle('minifyku');
+        }
     }
 
     public function testDeployCss(): void
