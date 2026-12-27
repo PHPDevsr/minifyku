@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\unit;
 
+use CodeIgniter\CLI\CLI;
 use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\Mock\MockInputOutput;
 use CodeIgniter\Test\StreamFilterTrait;
 use Config\Services;
 use PHPDevsr\Minifyku\Commands\MinifyAll;
@@ -22,6 +24,8 @@ use PHPDevsr\Minifyku\Commands\MinifyJs;
 use PHPDevsr\Minifyku\Commands\PublishConfig;
 use PHPDevsr\Minifyku\Minifyku;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
+use Symfony\Component\Process\Process;
 
 /**
  * @internal
@@ -74,6 +78,48 @@ final class MinifykuCommandTest extends CIUnitTestCase
         yield 'JavaScript with gzip' => [MinifyJs::class, ['gzip' => '9'], 'js', 9, 'All files JS were successfully generated.'];
     }
 
+    /**
+     * @param class-string<MinifyAll|MinifyCss|MinifyJs> $command
+     */
+    #[DataProvider('provideMinifyCommandReportsDeploymentFailure')]
+    public function testMinifyCommandReportsDeploymentFailure(string $command): void
+    {
+        $process = $this->runCommandInProcess(
+            <<<'PHP'
+                $minifyku = new class (new \PHPDevsr\Minifyku\Config\Minifyku()) extends \PHPDevsr\Minifyku\Minifyku {
+                    public function deploy(string $mode = 'all', int $levelGzip = 0): bool
+                    {
+                        return false;
+                    }
+
+                    public function getError(): string
+                    {
+                        return 'Could not deploy assets.';
+                    }
+                };
+                \Config\Services::injectMock('minifyku', $minifyku);
+                (new $argv[1]())->run([]);
+                echo 'Command returned after deployment failure.';
+                PHP,
+            [$command],
+        );
+
+        $this->assertStringContainsString('Could not deploy assets.', $process->getErrorOutput());
+        $this->assertSame('', $process->getOutput());
+    }
+
+    /**
+     * @return iterable<string, array{class-string<MinifyAll|MinifyCss|MinifyJs>}>
+     */
+    public static function provideMinifyCommandReportsDeploymentFailure(): iterable
+    {
+        yield 'all' => [MinifyAll::class];
+
+        yield 'CSS' => [MinifyCss::class];
+
+        yield 'JavaScript' => [MinifyJs::class];
+    }
+
     public function testPublishConfigPreparesAnApplicationConfigExtendingThePackageConfig(): void
     {
         $command = $this->createPartialMock(PublishConfig::class, ['writeFile']);
@@ -93,5 +139,86 @@ final class MinifykuCommandTest extends CIUnitTestCase
         $command->run([]);
 
         $this->assertStringContainsString('Config file was successfully generated.', $this->getStreamFilterBuffer());
+    }
+
+    #[DataProvider('providePublishConfigCreatesTheFileAndHonorsOverwriteConfirmation')]
+    public function testPublishConfigCreatesTheFileAndHonorsOverwriteConfirmation(bool $confirm): void
+    {
+        helper('filesystem');
+
+        $directory = 'minifyku-test-' . bin2hex(random_bytes(8));
+        $path      = $directory . '/Minifyku.php';
+        $file      = APPPATH . $path;
+        $writer    = new ReflectionMethod(PublishConfig::class, 'writeFile');
+        $command   = new PublishConfig();
+        $original  = "<?php\n// Original config\n";
+        $updated   = "<?php\n// Updated config\n";
+
+        try {
+            $writer->invoke($command, $path, $original);
+
+            $this->assertFileExists($file);
+            $this->assertSame($original, file_get_contents($file));
+            $this->assertStringContainsString('Created:', $this->getStreamFilterBuffer());
+
+            if ($confirm) {
+                $inputOutput = new MockInputOutput();
+                $inputOutput->setInputs(['y']);
+                CLI::setInputOutput($inputOutput);
+
+                $writer->invoke($command, $path, $updated);
+
+                $this->assertSame($updated, file_get_contents($file));
+            } else {
+                $process = $this->runCommandInProcess(
+                    <<<'PHP'
+                        helper('filesystem');
+                        $writer = new ReflectionMethod(\PHPDevsr\Minifyku\Commands\PublishConfig::class, 'writeFile');
+                        $writer->invoke(new \PHPDevsr\Minifyku\Commands\PublishConfig(), $argv[1], 'Replacement');
+                        echo 'Command returned after cancellation.';
+                        PHP,
+                    [$path],
+                    'n' . PHP_EOL,
+                );
+
+                $this->assertStringContainsString('do you want to replace it?', $process->getOutput());
+                $this->assertStringNotContainsString('Command returned after cancellation.', $process->getOutput());
+                $this->assertStringContainsString('Cancelled', $process->getErrorOutput());
+                $this->assertSame($original, file_get_contents($file));
+            }
+        } finally {
+            CLI::resetInputOutput();
+
+            if (is_file($file)) {
+                unlink($file);
+            }
+
+            if (is_dir(APPPATH . $directory)) {
+                rmdir(APPPATH . $directory);
+            }
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function providePublishConfigCreatesTheFileAndHonorsOverwriteConfirmation(): iterable
+    {
+        yield 'accept replacement' => [true];
+
+        yield 'decline replacement' => [false];
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function runCommandInProcess(string $script, array $arguments, ?string $input = null): Process
+    {
+        $bootstrap = "require 'vendor/codeigniter4/framework/system/Test/bootstrap.php';\n";
+        $process   = new Process([PHP_BINARY, '-r', $bootstrap . $script, '--', ...$arguments], dirname(__DIR__, 2));
+        $process->setInput($input);
+        $process->mustRun();
+
+        return $process;
     }
 }
