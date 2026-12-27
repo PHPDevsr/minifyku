@@ -84,21 +84,15 @@ jobs:
           TERM: xterm-256color
           TACHYCARDIA_MONITOR_GA: enabled
 
-      - name: Verify coverage merge
+      - name: Merge coverage with PHPCOV
         run: |
           vendor/bin/phpcov merge --clover build/logs/clover-merged.xml build/cov
           test -s build/logs/clover-merged.xml
 
-      - if: matrix.php-versions == '8.1'
-        name: Merge Coveralls
-        continue-on-error: true
-        run: |
-          vendor/bin/phpcov merge --clover build/logs/clover.xml build/cov
-
-      - if: matrix.php-versions == '8.1'
-        name: Upload coverage to Coveralls
-        run: |
-          composer global require php-coveralls/php-coveralls
-          php-coveralls --verbose --exclude-no-stmt --ansi
-        env:
-          COVERALLS_REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload coverage to Coveralls
+        if: matrix.php-versions == '8.5'
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          format: clover
+          file: build/logs/clover-merged.xml
