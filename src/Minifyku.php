@@ -233,9 +233,7 @@ class Minifyku
 
         $dir = rtrim($dir, '/');
 
-        if ($minDir === null) {
-            $minDir = $dir;
-        }
+        $minDir ??= $dir;
 
         // Set empty result
         $results = [];

@@ -25,6 +25,12 @@ final class MinifykuTest extends CIUnitTestCase
 {
     private MinifykuConfig $config;
     private Minifyku $minifyku;
+
+    /**
+     * Versioning
+     *
+     * @var array<string, string>
+     */
     private array $ver = [
         'js'  => '0561b3110b4682b4c0a67ea9741be28d',
         'css' => '08bc0baf72ade3c5a02a75519a864ec2',
