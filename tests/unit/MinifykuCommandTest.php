@@ -120,6 +120,33 @@ final class MinifykuCommandTest extends CIUnitTestCase
         yield 'JavaScript' => [MinifyJs::class];
     }
 
+    public function testMinifyAllReportsExceptionCaughtDuringDeployment(): void
+    {
+        $process = $this->runCommandInProcess(
+            <<<'PHP'
+                $config = new \PHPDevsr\Minifyku\Config\Minifyku();
+                $minifyku = new class ($config) extends \PHPDevsr\Minifyku\Minifyku {
+                    protected function deployFiles(
+                        string $fileType,
+                        array $assets,
+                        string $dir,
+                        ?string $minDir = null,
+                        int $levelGzip = 0,
+                    ): array {
+                        throw new \PHPDevsr\Minifyku\Exceptions\MinifykuException('Minification failed for this asset.');
+                    }
+                };
+                \Config\Services::injectMock('minifyku', $minifyku);
+                (new \PHPDevsr\Minifyku\Commands\MinifyAll())->run([]);
+                echo 'Command returned after the exception.';
+                PHP,
+            [],
+        );
+
+        $this->assertSame('Minification failed for this asset.', trim($process->getErrorOutput()));
+        $this->assertSame('', $process->getOutput());
+    }
+
     public function testPublishConfigPreparesAnApplicationConfigExtendingThePackageConfig(): void
     {
         $command = $this->createPartialMock(PublishConfig::class, ['writeFile']);
