@@ -18,6 +18,7 @@ use Config\Services;
 use PHPDevsr\Minifyku\Config\Minifyku as MinifykuConfig;
 use PHPDevsr\Minifyku\Exceptions\MinifykuException;
 use PHPDevsr\Minifyku\Minifyku;
+use ReflectionMethod;
 
 /**
  * @internal
@@ -114,6 +115,17 @@ final class MinifykuTest extends CIUnitTestCase
         $this->minifyku = new Minifyku($this->config);
 
         $this->minifyku->load('all.min.php');
+    }
+
+    public function testDeployFilesRejectsUnsupportedType(): void
+    {
+        $minifyku    = new Minifyku($this->config);
+        $deployFiles = new ReflectionMethod(Minifyku::class, 'deployFiles');
+
+        $this->expectException(MinifykuException::class);
+        $this->expectExceptionMessage('Wrong file extension: ".txt".');
+
+        $deployFiles->invoke($minifyku, 'txt', [], $this->config->dirJS);
     }
 
     public function testLoadExceptionForMissingVersioningFile(): void
