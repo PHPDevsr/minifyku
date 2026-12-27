@@ -18,6 +18,7 @@ use Config\Services;
 use PHPDevsr\Minifyku\Config\Minifyku as MinifykuConfig;
 use PHPDevsr\Minifyku\Exceptions\MinifykuException;
 use PHPDevsr\Minifyku\Minifyku;
+use ReflectionFunction;
 use ReflectionMethod;
 
 /**
@@ -213,6 +214,16 @@ final class MinifykuTest extends CIUnitTestCase
         } finally {
             Services::resetSingle('minifyku');
         }
+    }
+
+    public function testHelperFileCanBeLoadedAgainAfterComposerAutoload(): void
+    {
+        $helperFile = realpath(dirname(__DIR__, 2) . '/src/Helpers/minifyku_helper.php');
+        $this->assertIsString($helperFile);
+
+        require $helperFile;
+
+        $this->assertSame($helperFile, (new ReflectionFunction('minifyku'))->getFileName());
     }
 
     public function testDeployCss(): void
